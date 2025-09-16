@@ -17,6 +17,7 @@ function VotePage() {
   const [loading, setLoading] = useState(false)
   const [isRegisteredVoter, setIsRegisteredVoter] = useState(false)
   const [registrationChecked, setRegistrationChecked] = useState(false)
+  const [hasVoted, setHasVoted] = useState(false)
   const [electionResults, setElectionResults] = useState(null)
   const [winner, setWinner] = useState(null)
   const [electionWinners, setElectionWinners] = useState({}) 
@@ -35,6 +36,7 @@ function VotePage() {
     } else if (!currentAccount) {
       setIsRegisteredVoter(false)
       setRegistrationChecked(false)
+      setHasVoted(false)
       setCandidates([])
       setElectionResults(null)
       setWinner(null)
@@ -187,11 +189,13 @@ function VotePage() {
       
       if (registrationStatus.success) {
         setIsRegisteredVoter(registrationStatus.isRegistered)
+        setHasVoted(registrationStatus.hasVoted || false)
         setRegistrationChecked(true)
         
         if (registrationStatus.isRegistered) {
           if (registrationStatus.hasVoted) {
             setMessage('✅ You are registered for this election but have already voted.')
+            // Don't fetch candidates if already voted
           } else {
             setMessage('✅ You are registered for this election and can vote.')
             await fetchCandidatesForElection(electionId)
@@ -426,6 +430,15 @@ function VotePage() {
                       buttonText: 'View Details',
                       icon: Clock
                     },
+                    'not-started': { 
+                      color: 'text-gray-400', 
+                      bgColor: 'bg-gray-500/20', 
+                      borderColor: 'border-gray-500/40',
+                      buttonBg: 'bg-gray-600 cursor-not-allowed opacity-60',
+                      buttonText: 'Not Started',
+                      icon: Clock,
+                      disabled: true
+                    },
                     ended: { 
                       color: 'text-red-400', 
                       bgColor: 'bg-red-500/20', 
@@ -510,8 +523,9 @@ function VotePage() {
                         </div>
                       )}
                       <button 
-                        onClick={() => selectElection(election)}
-                        className={`w-full ${config.buttonBg} text-white font-bold py-4 px-8 rounded-2xl transition-all duration-300 transform hover:scale-105 text-lg tracking-wide uppercase`}
+                        onClick={() => !config.disabled && selectElection(election)}
+                        disabled={config.disabled}
+                        className={`w-full ${config.buttonBg} text-white font-bold py-4 px-8 rounded-2xl transition-all duration-300 transform ${!config.disabled ? 'hover:scale-105' : ''} text-lg tracking-wide uppercase`}
                       >
                         {config.buttonText}
                       </button>
@@ -673,6 +687,17 @@ function VotePage() {
                   <p className="text-red-400 text-lg font-semibold">❌ You are not registered for this election.</p>
                   <p className="text-white/70 text-sm mt-2">Please contact the administrator to register you.</p>
                 </div>
+              ) : hasVoted ? (
+                <div className="text-center py-12">
+                  <CheckCircle className="w-16 h-16 text-green-400 mx-auto mb-6" />
+                  <p className="text-green-400 text-lg font-semibold">✅ You have already voted in this election.</p>
+                  <p className="text-white/70 text-sm mt-2">Thank you for participating! Your vote has been recorded.</p>
+                  <div className="mt-6 p-4 bg-green-500/10 rounded-xl border border-green-500/30">
+                    <p className="text-white/80 text-sm">
+                      🔒 Your vote is secure and anonymous. You cannot vote again in this election.
+                    </p>
+                  </div>
+                </div>
               ) : candidates.length === 0 ? (
                 <div className="text-center py-12">
                   <Clock className="w-16 h-16 text-white/50 mx-auto mb-6" />
@@ -721,7 +746,7 @@ function VotePage() {
               )}
             </div>
 
-            {candidates.length > 0 && isRegisteredVoter && registrationChecked && (
+            {candidates.length > 0 && isRegisteredVoter && registrationChecked && !hasVoted && (
               <div className="space-y-6">
                 <button 
                   onClick={castVote} 
@@ -922,7 +947,8 @@ function VotePage() {
           </div>
         )}
 
-        {isRegisteredVoter && registrationChecked && (
+        {/* All Candidates - Only show if user is registered and hasn't voted yet */}
+        {isRegisteredVoter && registrationChecked && !hasVoted && (
           <div className="bg-white/5 backdrop-blur-xl rounded-2xl border border-white/20 shadow-xl p-6 mb-8">
             <h3 className="text-lg font-semibold text-white mb-6 flex items-center space-x-2">
               <Users className="w-5 h-5 text-purple-400" />

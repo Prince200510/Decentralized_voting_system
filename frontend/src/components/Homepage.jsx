@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Lock, Eye, CheckCircle, Users, BarChart3, ArrowRight, Wallet, User, Settings } from 'lucide-react';
+import { Shield, Lock, Eye, CheckCircle, Users, BarChart3, ArrowRight, Wallet, User, Settings, MessageCircle, X } from 'lucide-react';
 import { useMetaMask } from '../context/MetaMaskContext'
 import { connectWallet } from '../utils/metamask'
+import VoteBot from './Votebot';
 
 const Homepage = () => {
    const { currentAccount, isConnecting, setCurrentAccount, setIsConnecting } = useMetaMask()
@@ -10,6 +11,7 @@ const Homepage = () => {
     const [totalVotes, setTotalVotes] = useState(0)
     const [elections, setElections] = useState([])
     const [loading, setLoading] = useState(true)
+    const [isChatbotOpen, setIsChatbotOpen] = useState(false)
     const API_BASE = 'http://localhost:5000/api'
 
     useEffect(() => {
@@ -287,6 +289,45 @@ const Homepage = () => {
           </div>
         </section>
       )}
+
+      {/* Floating Chatbot Widget */}
+      <div className="fixed bottom-6 right-6 z-50">
+        {isChatbotOpen ? (
+          <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-96 h-[600px] flex flex-col overflow-hidden">
+            {/* Chatbot Header */}
+            <div className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white p-4 flex items-center justify-between">
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center">
+                  <MessageCircle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-semibold">VoteBot Assistant</h3>
+                  <p className="text-xs text-blue-100">Ask me about voting & elections</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsChatbotOpen(false)}
+                className="text-white/80 hover:text-white hover:bg-white/20 rounded-full p-1 transition-all duration-200"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            
+            {/* Chatbot Content */}
+            <div className="flex-1 overflow-hidden">
+              <VoteBot />
+            </div>
+          </div>
+        ) : (
+          <button
+            onClick={() => setIsChatbotOpen(true)}
+            className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 transform hover:scale-110 group"
+          >
+            <MessageCircle className="w-6 h-6 group-hover:animate-pulse" />
+            <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full animate-pulse"></div>
+          </button>
+        )}
+      </div>
     </div>
   );
 };
