@@ -1,0 +1,22 @@
+{
+  "name": "ignite-voting-blockchain",
+  "version": "1.0.0",
+  "description": "Smart contracts for blockchain voting system",
+  "main": "truffle-config.js",
+  "scripts": {
+    "compile": "truffle compile",
+    "migrate": "truffle migrate --reset",
+    "test": "truffle test",
+    "ganache": "ganache --deterministic --accounts 10 --host 0.0.0.0"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^4.9.3"
+  },
+  "devDependencies": {
+    "truffle": "^5.11.5",
+    "ganache": "^7.9.1"
+  },
+  "keywords": ["truffle", "solidity", "ethereum", "smart-contracts"],
+  "author": "Prince Maurya",
+  "license": "MIT"
+}
