@@ -71,15 +71,15 @@ const Homepage = () => {
     }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-900">
+    <div className="min-h-screen deep-blue-gradient">
       <nav className="fixed top-0 w-full z-50 bg-white/10 backdrop-blur-lg border-b border-white/20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center space-x-3">
               <div className="p-2 bg-blue-500/20 rounded-lg backdrop-blur-sm">
-                <Shield className="h-6 w-6 text-blue-400" />
+                <img src="/logo.png" alt="Nirnay Logo" className="h-12 w-12" />
               </div>
-              <span className="text-white font-bold text-xl">BlockVote</span>
+              <span className="text-white font-bold text-xl">Nirnay</span>
             </div>
             <div className="flex items-center space-x-6">
               {currentAccount ? (
@@ -114,6 +114,13 @@ const Homepage = () => {
                 <User className="h-4 w-4" />
                 <span>Vote</span>
               </Link>
+              <Link
+                to="/VoterGuidePage"
+                className="flex items-center space-x-2 bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg transition-all duration-300 backdrop-blur-sm border border-white/20"
+              >
+                <User className="h-4 w-4" />
+                <span>How to use</span>
+              </Link>
             </div>
           </div>
         </div>
@@ -124,7 +131,7 @@ const Homepage = () => {
           <div className="text-center">
             <div className="flex justify-center mb-6">
               <div className="p-3 bg-blue-500/20 rounded-full backdrop-blur-sm">
-                <Shield className="h-12 w-12 text-blue-400" />
+                <img src="/logo.png" alt="Nirnay Logo" className="h-12 w-12" />
               </div>
             </div>
             <h1 className="text-4xl md:text-6xl font-bold text-white mb-6 leading-tight">
@@ -261,7 +268,7 @@ const Homepage = () => {
           <div className="max-w-7xl mx-auto text-center">
             <div className="bg-white/10 backdrop-blur-sm rounded-2xl p-12 border border-white/20">
               <div className="w-16 h-16 bg-blue-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Shield className="h-8 w-8 text-blue-400" />
+                <img src="/logo.png" alt="Nirnay Logo" className="h-8 w-8" />
               </div>
               <h3 className="text-2xl font-bold text-white mb-4">No Active Elections</h3>
               <p className="text-white/70 mb-6">

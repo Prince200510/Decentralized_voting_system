@@ -75,7 +75,7 @@ const VoteBot = () => {
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Initialize Gemini AI
+
   const genAI = new GoogleGenerativeAI('AIzaSyA-w3LKkcr4TUjBsA0cyqjEsaFEvXbSMCs');
   
   const model = genAI.getGenerativeModel({
@@ -145,7 +145,6 @@ const VoteBot = () => {
 
   return (
     <div className="flex flex-col h-full bg-gradient-to-br from-blue-50 via-white to-indigo-50">
-      {/* Messages Container */}
       <div className="flex-1 overflow-hidden">
         <div className="h-full overflow-y-auto px-3 py-4">
           <div className="space-y-4">
@@ -155,7 +154,6 @@ const VoteBot = () => {
                 className={`flex ${message.isBot ? 'justify-start' : 'justify-end'}`}
               >
                 <div className={`flex items-end space-x-2 max-w-[85%] ${message.isBot ? 'flex-row' : 'flex-row-reverse space-x-reverse'}`}>
-                  {/* Avatar */}
                   <div className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center ${
                     message.isBot 
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600' 
@@ -167,8 +165,6 @@ const VoteBot = () => {
                       <User className="w-3 h-3 text-white" />
                     )}
                   </div>
-                  
-                  {/* Message Bubble */}
                   <div className={`px-3 py-2 rounded-lg ${
                     message.isBot 
                       ? message.isError

@@ -4,6 +4,7 @@ import Homepage from './components/Homepage'
 import AdminPanel from './components/AdminPanel'
 import VotePage from './components/VotePage'
 import Results from './components/Results'
+import VoterGuidePage from './components/VoterGuidePage'
 
 function App() {
   return (
@@ -14,6 +15,7 @@ function App() {
           <Route path="/admin" element={<AdminPanel />} />
           <Route path="/vote" element={<VotePage />} />
           <Route path="/results" element={<Results />} />
+          <Route path="/VoterGuidePage" element={<VoterGuidePage />} />
         </Routes>
       </Router>
     </MetaMaskProvider>

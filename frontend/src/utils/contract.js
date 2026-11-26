@@ -701,7 +701,7 @@ ${receipt.verification.verifyUrl}
 
 ═══════════════════════════════════════════════
 This receipt was generated automatically by the
-Ignite Voting System.
+Nirnay Voting System.
   `
   
   const blob = new Blob([receiptContent], { type: 'text/plain' })

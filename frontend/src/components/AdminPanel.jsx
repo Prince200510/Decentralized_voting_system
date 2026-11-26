@@ -84,18 +84,26 @@ function AdminPanel() {
 
   useEffect(() => {
     fetchAdmins()
-    fetchElections()
+    // Only fetch elections initially if currentAccount is available
+    if (currentAccount) {
+      fetchElections()
+    }
     
     const interval = setInterval(() => {
-      fetchElections()
+      // Only fetch elections in interval if currentAccount is available
+      if (currentAccount) {
+        fetchElections()
+      }
     }, 10000)
     
     return () => clearInterval(interval)
-  }, [])
+  }, [currentAccount]) // Add currentAccount as dependency
 
   useEffect(() => {
     if (currentAccount && adminAccounts.length > 0) {
       checkIfAdmin(currentAccount)
+      // Fetch elections when currentAccount becomes available
+      fetchElections()
     }
   }, [currentAccount, adminAccounts])
 
@@ -113,30 +121,43 @@ function AdminPanel() {
 
   const fetchElections = async () => {
     try {
-      const response = await fetch(`${API_BASE}/elections`)
+      // Only use admin-specific endpoint if currentAccount is available
+      let response;
+      if (currentAccount && currentAccount !== 'null' && currentAccount !== 'undefined') {
+        // Use admin-specific endpoint to get only elections created by current admin
+        response = await fetch(`${API_BASE}/admin/my-elections?adminAddress=${currentAccount}`)
+      } else {
+        // Fallback to regular elections endpoint if no current account
+        response = await fetch(`${API_BASE}/elections`)
+      }
+      
       const data = await response.json()
       if (data.success) {
-        const allElections = data.elections || []
-        setElections(allElections)
+        const adminElections = data.elections || []
+        setElections(adminElections)
         
         const currentTime = Math.floor(Date.now() / 1000)
-        const activeElections = allElections.filter(election => 
+        const activeElections = adminElections.filter(election => 
           election.startTime <= currentTime && election.endTime > currentTime
         ).length
         
-        const totalVotes = allElections.reduce((sum, election) => {
+        const totalVotes = adminElections.reduce((sum, election) => {
           return sum + (election.totalVotes || 0)
         }, 0)
         
         setStats({
-          totalElections: allElections.length,
+          totalElections: adminElections.length,
           activeElections: activeElections,
           totalVotes: totalVotes,
           totalVoters: 0 
         })
+      } else {
+        console.error('Failed to fetch admin elections:', data.error)
+        setElections([])
       }
     } catch (error) {
       console.error('Error fetching elections:', error)
+      setElections([])
     }
   }
 
@@ -162,7 +183,20 @@ function AdminPanel() {
 
   const addAdmin = async () => {
     if (!newAdminAddress || !newAdminAddress.startsWith('0x')) {
-      setMessage('Please enter a valid Ethereum address')
+      setMessage('Please enter a valid Ethereum address starting with 0x')
+      return
+    }
+
+    // Validate address length (should be exactly 42 characters: 0x + 40 hex chars)
+    if (newAdminAddress.length !== 42) {
+      setMessage('Invalid address length. Ethereum addresses must be exactly 42 characters (0x + 40 hex characters)')
+      return
+    }
+
+    // Validate hex characters
+    const hexRegex = /^0x[a-fA-F0-9]{40}$/
+    if (!hexRegex.test(newAdminAddress)) {
+      setMessage('Invalid address format. Address must contain only hexadecimal characters (0-9, a-f, A-F)')
       return
     }
 
@@ -171,7 +205,7 @@ function AdminPanel() {
       const response = await fetch(`${API_BASE}/addAdmin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ adminAddress: newAdminAddress })
+        body: JSON.stringify({ adminAddress: newAdminAddress.toLowerCase() })
       })
       const data = await response.json()
       if (data.success) {
@@ -394,6 +428,30 @@ function AdminPanel() {
     }
   }
 
+  const registerVoterSilent = async (electionId, voterAddress) => {
+    if (!voterAddress || !voterAddress.startsWith('0x')) {
+      throw new Error('Invalid Ethereum address')
+    }
+
+    const statusResponse = await fetch(`${API_BASE}/election/${electionId}/voter-status/${voterAddress}`)
+    const statusData = await statusResponse.json()
+    
+    if (statusData.success && statusData.isEligible) {
+      return // Already registered, skip silently
+    }
+
+    const response = await fetch(`${API_BASE}/election/${electionId}/registerVoter`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voterAddress })
+    })
+    const data = await response.json()
+    
+    if (!data.success) {
+      throw new Error(data.error || 'Registration failed')
+    }
+  }
+
   const downloadElectionResults = async (electionId) => {
     try {
       setLoading(true)
@@ -518,26 +576,18 @@ function AdminPanel() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-900 relative">
-      <div className="absolute inset-0 bg-gradient-to-r from-blue-600/10 via-purple-600/5 to-indigo-600/10"></div>
-      <div className="absolute inset-0" style={{
-        backgroundImage: `radial-gradient(circle at 25% 25%, rgba(59, 130, 246, 0.1) 0%, transparent 50%),
-                         radial-gradient(circle at 75% 75%, rgba(147, 51, 234, 0.1) 0%, transparent 50%)`
-      }}></div>
-      
+    <div className="min-h-screen deep-blue-gradient">
       <div className="relative z-10">
       <div className="bg-white/5 backdrop-blur-xl border-b border-white/10 sticky top-0 z-50 shadow-2xl">
         <div className="max-w-7xl mx-auto px-6 py-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center space-x-4">
-              <div className="w-10 h-10 bg-gradient-to-r from-blue-500 to-indigo-600 rounded-lg flex items-center justify-center shadow-lg">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                </svg>
+              <div className="w-10 h-10 rounded-lg flex items-center justify-center">
+                <img src="/logo.png" alt="Nirnay Logo" className="w-25 h-20" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-white">Admin Dashboard</h1>
-                <p className="text-white/70 text-sm">Blockchain Voting Management System</p>
+                <h1 className="text-2xl font-bold text-white">Nirnay</h1>
+                <p className="text-white/70 text-sm">Blockchain Election Management</p>
               </div>
             </div>
             <div className="text-right">
@@ -551,62 +601,100 @@ function AdminPanel() {
       </div>
 
       <div className="max-w-7xl mx-auto px-6 py-8">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+        {/* Stats Dashboard Header */}
+        <div className="mb-8">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-bold text-white">Admin Dashboard</h2>
+            <button 
+              onClick={() => setShowCreateForm(!showCreateForm)}
+              className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl transition-all duration-300 flex items-center space-x-2"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+              </svg>
+              <span>Create Election</span>
+            </button>
+          </div>
+          <p className="text-white/70 text-lg mb-8">Manage elections and monitor voting activity</p>
+        </div>
+
+        {/* Professional Stats Cards - Horizontal Layout */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+          {/* Total Elections Card */}
           <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/15 transition-all duration-300">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-                </svg>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-4">
+                <div className="w-14 h-14 rounded-xl flex items-center justify-center">
+                  <svg className="w-10 h-10 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-3xl font-bold text-white mb-1">{stats.totalElections}</h3>
+                  <p className="text-white/70 text-sm font-medium">Total Elections</p>
+                </div>
               </div>
             </div>
-            <h3 className="text-3xl font-bold text-white mb-1">{stats.totalElections}</h3>
-            <p className="text-white/70 text-sm">Total Elections</p>
           </div>
 
+          {/* Active Elections Card */}
           <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/15 transition-all duration-300">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-green-600 rounded-xl flex items-center justify-center">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-4">
+                <div className="w-14 h-14 rounded-xl flex items-center justify-center">
+                  <svg className="w-10 h-10 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-3xl font-bold text-white mb-1">{stats.activeElections}</h3>
+                  <p className="text-white/70 text-sm font-medium">Active Elections</p>
+                </div>
               </div>
             </div>
-            <h3 className="text-3xl font-bold text-white mb-1">{stats.activeElections}</h3>
-            <p className="text-white/70 text-sm">Active Elections</p>
           </div>
 
+          {/* Total Votes Card */}
           <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/15 transition-all duration-300">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-pink-600 rounded-xl flex items-center justify-center">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-4">
+                <div className="w-14 h-14 rounded-xl flex items-center justify-center">
+                  <svg className="w-10 h-10 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-3xl font-bold text-white mb-1">{stats.totalVotes}</h3>
+                  <p className="text-white/70 text-sm font-medium">Total Votes</p>
+                </div>
               </div>
             </div>
-            <h3 className="text-3xl font-bold text-white mb-1">{stats.totalVotes}</h3>
-            <p className="text-white/70 text-sm">Total Votes</p>
           </div>
 
+          {/* Total Candidates Card */}
           <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/15 transition-all duration-300">
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-orange-600 rounded-xl flex items-center justify-center">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                </svg>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-4">
+                <div className="w-14 h-14 rounded-xl flex items-center justify-center">
+                  <svg className="w-10 h-10 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-3xl font-bold text-white mb-1">
+                    {elections.reduce((total, election) => total + (election.candidateCount || 0), 0)}
+                  </h3>
+                  <p className="text-white/70 text-sm font-medium">Total Candidates</p>
+                </div>
               </div>
             </div>
-            <h3 className="text-3xl font-bold text-white mb-1">
-              {elections.reduce((total, election) => total + (election.candidateCount || 0), 0)}
-            </h3>
-            <p className="text-white/70 text-sm">Total Candidates</p>
           </div>
         </div>
 
         <div className="mb-8">
           <h2 className="text-2xl font-bold text-white mb-6 flex items-center">
-            <svg className="w-6 h-6 mr-3 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+            <svg className="w-7 h-7 mr-3 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 10V3L4 14h7v7l9-11h-7z" />
             </svg>
             Quick Actions
           </h2>
@@ -615,9 +703,9 @@ function AdminPanel() {
               className="group bg-white/15 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/20 transition-all duration-300 cursor-pointer"
               onClick={() => setShowCreateForm(!showCreateForm)}
             >
-              <div className="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center mb-4">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center mb-4">
+                <svg className="w-8 h-8 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
                 </svg>
               </div>
               <h3 className="text-lg font-semibold text-white mb-2">Create Election</h3>
@@ -628,9 +716,9 @@ function AdminPanel() {
               className="group bg-white/15 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/20 transition-all duration-300 cursor-pointer"
               onClick={() => setShowAdminPanel(!showAdminPanel)}
             >
-              <div className="w-12 h-12 bg-pink-600 rounded-xl flex items-center justify-center mb-4">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center mb-4">
+                <svg className="w-8 h-8 text-pink-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                 </svg>
               </div>
               <h3 className="text-lg font-semibold text-white mb-2">Manage Admins</h3>
@@ -638,9 +726,9 @@ function AdminPanel() {
             </div>
 
             <div className="group bg-white/15 backdrop-blur-sm border border-white/20 rounded-2xl p-6 hover:bg-white/20 transition-all duration-300 cursor-pointer">
-              <div className="w-12 h-12 bg-green-600 rounded-xl flex items-center justify-center mb-4">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              <div className="w-14 h-14 rounded-xl flex items-center justify-center mb-4">
+                <svg className="w-8 h-8 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
                 </svg>
               </div>
               <h3 className="text-lg font-semibold text-white mb-2">Voter Management</h3>
@@ -653,7 +741,7 @@ function AdminPanel() {
           <div className="bg-white/80 backdrop-blur-lg border border-gray-200 rounded-3xl p-8 mb-8 shadow-xl animate-slide-down">
             <div className="flex items-center justify-between mb-6">
               <h2 className="text-2xl font-bold text-gray-900 flex items-center">
-                <svg className="w-7 h-7 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-8 h-8 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                 </svg>
                 Admin Management
@@ -732,34 +820,38 @@ function AdminPanel() {
           </div>
         )}
 
-        <div className="bg-white/15 backdrop-blur-sm border border-white/20 rounded-3xl p-8 mb-8">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-2xl font-bold text-white flex items-center">
-              <svg className="w-6 h-6 mr-3 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-              </svg>
-              Elections Overview ({elections.length})
-            </h2>
-            <button 
-              onClick={() => setShowCreateForm(!showCreateForm)}
-              className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl transition-all duration-300"
-            >
-              <svg className="w-5 h-5 mr-2 inline" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-              </svg>
-              {showCreateForm ? 'Cancel' : 'New Election'}
-            </button>
+        {/* All Elections Section - List Style */}
+        <div className="bg-white/15 backdrop-blur-sm border border-white/20 rounded-3xl overflow-hidden">
+          {/* Header */}
+          <div className="bg-white/10 backdrop-blur-sm border-b border-white/20 px-8 py-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold text-white flex items-center">
+                <svg className="w-6 h-6 mr-3 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                </svg>
+                All Elections
+              </h2>
+              <button 
+                onClick={() => setShowCreateForm(!showCreateForm)}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-medium px-6 py-3 rounded-xl transition-all duration-300 flex items-center space-x-2"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                </svg>
+                <span>New Election</span>
+              </button>
+            </div>
           </div>
-          
+
           {elections.length === 0 ? (
-            <div className="text-center py-16">
+            <div className="text-center py-16 px-8">
               <div className="w-20 h-20 bg-gradient-to-r from-blue-100 to-indigo-100 rounded-full flex items-center justify-center mx-auto mb-6">
                 <svg className="w-10 h-10 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
                 </svg>
               </div>
-              <h3 className="text-xl font-semibold text-gray-900 mb-2">No elections created yet</h3>
-              <p className="text-gray-600 mb-6">Create your first election to get started!</p>
+              <h3 className="text-xl font-semibold text-white mb-2">No elections created yet</h3>
+              <p className="text-white/70 mb-6">Create your first election to get started!</p>
               <button 
                 onClick={() => setShowCreateForm(true)}
                 className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-medium px-6 py-3 rounded-xl transition-all duration-300 shadow-lg"
@@ -771,96 +863,85 @@ function AdminPanel() {
               </button>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="divide-y divide-white/10">
               {elections.map((election, index) => (
-                <div 
-                  key={election.id} 
-                  className="bg-white/60 backdrop-blur-sm border border-gray-200 rounded-2xl p-6 hover:bg-white/80 hover:shadow-lg transition-all duration-300"
-                >
+                <div key={election.id} className="px-8 py-6 hover:bg-white/5 transition-all duration-300">
                   <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-4">
-                      {getStatusIcon(election)}
-                      <div>
-                        <div className="font-semibold text-gray-900 text-lg">{election.title}</div>
-                        <div className="text-sm text-gray-600">{election.name} • ID: {election.id}</div>
-                        {election.description && (
-                          <div className="text-xs text-gray-500 mt-1 max-w-md">
-                            {election.description}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    
-                    <div className="flex items-center space-x-6">
-                      <div className="text-center">
-                        <div className="text-2xl font-bold text-gray-900">{election.candidateCount || 0}</div>
-                        <div className="text-xs text-gray-600">Candidates</div>
-                      </div>
-                      <div className="text-center">
-                        <div className="text-2xl font-bold text-gray-900">{election.totalVotes || 0}</div>
-                        <div className="text-xs text-gray-600">Votes</div>
-                      </div>
-                      <div className="text-center">
-                        <span className={getStatusBadge(election)}>
+                    {/* Left side - Election Info */}
+                    <div className="flex-1">
+                      <div className="flex items-center space-x-4 mb-2">
+                        <h3 className="text-xl font-bold text-white">{election.title}</h3>
+                        <span className={`px-3 py-1 rounded-full text-sm font-medium ${
+                          (() => {
+                            const currentTime = Math.floor(Date.now() / 1000);
+                            if (currentTime > election.endTime) {
+                              return 'bg-red-500/20 text-red-300 border border-red-500/30';
+                            } else if (election.isActive && currentTime >= election.startTime && currentTime <= election.endTime) {
+                              return 'bg-green-500/20 text-green-300 border border-green-500/30';
+                            } else if (election.isActive && currentTime < election.startTime) {
+                              return 'bg-yellow-500/20 text-yellow-300 border border-yellow-500/30';
+                            } else {
+                              return 'bg-gray-500/20 text-gray-300 border border-gray-500/30';
+                            }
+                          })()
+                        }`}>
                           {getStatusText(election)}
                         </span>
                       </div>
-                      
-                      <div className="flex items-center space-x-2">
-                        <button 
-                          onClick={() => setSelectedElection(
-                            selectedElection === election.id ? null : election.id
-                          )}
-                          className="p-2 text-blue-600 hover:bg-blue-100 rounded-lg transition-colors duration-200"
-                          title="Manage Election"
-                        >
-                          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                          </svg>
-                        </button>
-                        
-                        {!election.started && (
-                          <button 
-                            onClick={() => startElection(election.id)} 
-                            disabled={loading}
-                            className="p-2 text-green-600 hover:bg-green-100 rounded-lg transition-colors duration-200"
-                            title="Start Election"
-                          >
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.828 14.828a4 4 0 01-5.656 0M9 10h1m4 0h1m-6 4h.01M19 10a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
-                          </button>
-                        )}
-                        
-                        {(() => {
-                          const currentTime = Math.floor(Date.now() / 1000);
-                          return currentTime > election.endTime && (
-                            <button 
-                              onClick={() => downloadElectionResults(election.id)} 
-                              disabled={loading}
-                              className="p-2 text-purple-600 hover:bg-purple-100 rounded-lg transition-colors duration-200"
-                              title="Download complete election results"
-                            >
-                              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                              </svg>
-                            </button>
-                          );
-                        })()}
+                      <p className="text-white/70 mb-3">
+                        {election.description || "Choose the best candidate for this important position. Your vote matters."}
+                      </p>
+                      <div className="flex items-center space-x-6 text-sm text-white/60">
+                        <span>Type: civic</span>
+                        <span>Candidates: {election.candidateCount || 0}</span>
+                        <span>Votes: {election.totalVotes || 0}</span>
+                        <span>Period: {new Date(election.startTime * 1000).toLocaleDateString()} to {new Date(election.endTime * 1000).toLocaleDateString()}</span>
                       </div>
                     </div>
+
+                    {/* Right side - Action Buttons */}
+                    <div className="flex items-center space-x-3 ml-6">
+                      {(() => {
+                        const currentTime = Math.floor(Date.now() / 1000);
+                        const isEnded = currentTime > election.endTime;
+                        return isEnded ? (
+                          <button 
+                            onClick={() => downloadElectionResults(election.id)} 
+                            disabled={loading}
+                            className="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg border border-white/20 transition-all duration-300 flex items-center space-x-2"
+                            title="Download Results"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                            </svg>
+                            <span>Audit Log</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => setSelectedElection(selectedElection === election.id ? null : election.id)}
+                            className="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-lg border border-white/20 transition-all duration-300 flex items-center space-x-2"
+                          >
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span>Manage</span>
+                          </button>
+                        );
+                      })()}
+                    </div>
                   </div>
-                  
+
+                  {/* Expandable Management Section */}
                   {selectedElection === election.id && (
-                    <div className="mt-6 p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200">
+                    <div className="mt-6 p-6 bg-white/10 backdrop-blur-sm rounded-xl border border-white/20">
                       <div className="flex items-center justify-between mb-4">
-                        <h4 className="text-lg font-semibold text-gray-900">
+                        <h4 className="text-lg font-semibold text-white">
                           Manage Voters - {election.title}
                         </h4>
                         <button 
                           onClick={() => setSelectedElection(null)}
-                          className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded-lg text-sm transition-all duration-300"
+                          className="bg-white/10 hover:bg-white/20 text-white px-3 py-1 rounded-lg text-sm transition-all duration-300"
                         >
                           Close
                         </button>
@@ -868,44 +949,109 @@ function AdminPanel() {
                       
                       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                          <label className="block text-sm font-medium text-white/80 mb-2">
                             Register Voter
                           </label>
-                          <div className="flex space-x-2">
-                            <input
-                              type="text"
-                              placeholder="Enter voter address (0x...)"
-                              className="flex-1 px-4 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-300"
-                              onKeyPress={(e) => {
-                                if (e.key === 'Enter') {
-                                  registerVoter(election.id, e.target.value)
-                                  e.target.value = ''
-                                }
-                              }}
-                            />
-                            <button 
-                              onClick={(e) => {
-                                const input = e.target.parentElement.querySelector('input')
-                                registerVoter(election.id, input.value)
-                                input.value = ''
-                              }}
-                              disabled={loading}
-                              className="bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700 text-white px-4 py-2 rounded-xl transition-all duration-300"
-                            >
-                              Register
-                            </button>
+                          <div className="space-y-3">
+                            {/* Single Address Input */}
+                            <div className="flex space-x-2">
+                              <input
+                                type="text"
+                                placeholder="Enter voter address (0x...)"
+                                className="flex-1 px-4 py-2 bg-white/10 border border-white/20 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-300 text-white placeholder-white/50"
+                                onKeyPress={(e) => {
+                                  if (e.key === 'Enter') {
+                                    registerVoter(election.id, e.target.value)
+                                    e.target.value = ''
+                                  }
+                                }}
+                              />
+                              <button 
+                                onClick={(e) => {
+                                  const input = e.target.parentElement.querySelector('input')
+                                  registerVoter(election.id, input.value)
+                                  input.value = ''
+                                }}
+                                disabled={loading}
+                                className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-xl transition-all duration-300"
+                              >
+                                Register
+                              </button>
+                            </div>
+                            
+                            {/* File Upload Option */}
+                            <div className="border-t border-white/20 pt-3">
+                              <p className="text-sm text-white/70 mb-2">Or upload a .txt file with addresses (one per line):</p>
+                              <div className="flex space-x-2">
+                                <input
+                                  type="file"
+                                  accept=".txt"
+                                  className="flex-1 px-4 py-2 bg-white/10 border border-white/20 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-300 text-white file:mr-4 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-600 file:text-white hover:file:bg-blue-700"
+                                  onChange={async (e) => {
+                                    const file = e.target.files[0]
+                                    if (file) {
+                                      try {
+                                        const text = await file.text()
+                                        const addresses = text.split('\n')
+                                          .map(addr => addr.trim())
+                                          .filter(addr => addr && addr.startsWith('0x'))
+                                        
+                                        if (addresses.length === 0) {
+                                          setMessage('No valid addresses found in the file. Make sure each address starts with 0x and is on a separate line.')
+                                          return
+                                        }
+                                        
+                                        setMessage(`Found ${addresses.length} addresses in file. Starting bulk registration...`)
+                                        let successCount = 0
+                                        let errorCount = 0
+                                        
+                                        for (let i = 0; i < addresses.length; i++) {
+                                          try {
+                                            setMessage(`Registering ${i + 1}/${addresses.length}: ${addresses[i]}...`)
+                                            await registerVoterSilent(election.id, addresses[i])
+                                            successCount++
+                                          } catch (error) {
+                                            console.error(`Failed to register ${addresses[i]}:`, error)
+                                            errorCount++
+                                          }
+                                        }
+                                        
+                                        setMessage(`Bulk registration complete! ✅ ${successCount} successful, ❌ ${errorCount} failed`)
+                                        e.target.value = '' // Clear file input
+                                      } catch (error) {
+                                        setMessage('Error reading file: ' + error.message)
+                                      }
+                                    }
+                                  }}
+                                />
+                                <button 
+                                  onClick={() => {
+                                    // Trigger file input click
+                                    const fileInput = document.querySelector('input[type="file"]')
+                                    fileInput?.click()
+                                  }}
+                                  disabled={loading}
+                                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl transition-all duration-300 flex items-center space-x-2"
+                                >
+                                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                                  </svg>
+                                  <span>Upload</span>
+                                </button>
+                              </div>
+                            </div>
                           </div>
                         </div>
                         
                         <div>
-                          <label className="block text-sm font-medium text-gray-700 mb-2">
+                          <label className="block text-sm font-medium text-white/80 mb-2">
                             Check Voter Status
                           </label>
                           <div className="flex space-x-2">
                             <input
                               type="text"
                               placeholder="Enter address to check..."
-                              className="flex-1 px-4 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all duration-300"
+                              className="flex-1 px-4 py-2 bg-white/10 border border-white/20 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all duration-300 text-white placeholder-white/50"
                             />
                             <button 
                               onClick={async (e) => {
@@ -928,7 +1074,7 @@ function AdminPanel() {
                                 }
                               }}
                               disabled={loading}
-                              className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-xl transition-all duration-300"
+                              className="bg-white/10 hover:bg-white/20 text-white px-4 py-2 rounded-xl transition-all duration-300"
                             >
                               Check
                             </button>
@@ -936,8 +1082,8 @@ function AdminPanel() {
                         </div>
                       </div>
                       
-                      <div className="mt-4 p-3 bg-blue-100 rounded-lg">
-                        <p className="text-sm text-blue-700">
+                      <div className="mt-4 p-3 bg-blue-500/20 rounded-lg border border-blue-500/30">
+                        <p className="text-sm text-blue-200">
                           💡 Tip: Use addresses from your Ganache accounts for testing
                         </p>
                       </div>
@@ -1109,16 +1255,16 @@ function AdminPanel() {
         )}
 
         {message && (
-          <div className="bg-white/70 backdrop-blur-lg border border-blue-200 rounded-2xl p-6 shadow-lg animate-fade-in">
+          <div className="bg-white/15 backdrop-blur-sm border border-white/20 rounded-2xl p-6 shadow-lg animate-fade-in mt-8">
             <div className="flex items-start space-x-3">
-              <div className="w-6 h-6 bg-blue-100 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">
-                <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <div className="w-6 h-6 bg-blue-400/20 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 border border-blue-400/30">
+                <svg className="w-4 h-4 text-blue-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
               </div>
               <div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">Status Update</h3>
-                <p className="text-gray-700 leading-relaxed">{message}</p>
+                <h3 className="text-lg font-semibold text-white mb-2">Status Update</h3>
+                <p className="text-white/80 leading-relaxed">{message}</p>
               </div>
             </div>
           </div>

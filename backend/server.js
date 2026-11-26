@@ -5,6 +5,15 @@ const { Web3 } = require('web3');
 const fs = require('fs');
 const path = require('path');
 
+// Import enterprise cryptographic modules
+const EnterpriseCryptoOrchestrator = require('./src/crypto/EnterpriseCryptoOrchestrator');
+const PrivacyLayer = require('./src/crypto/PrivacyLayer');
+const ZKProofSystem = require('./src/crypto/ZKProofSystem');
+const AdvancedCryptoServices = require('./src/crypto/AdvancedCryptoServices');
+const EnhancedVerificationSystem = require('./src/crypto/EnhancedVerificationSystem');
+const GDPRComplianceModule = require('./src/crypto/GDPRComplianceModule');
+const AdvancedSecurityMonitoring = require('./src/crypto/AdvancedSecurityMonitoring');
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -16,6 +25,15 @@ const web3 = new Web3(process.env.BLOCKCHAIN_URL || 'http://127.0.0.1:7545');
 let votingContract;
 let contractAddress;
 let adminAccount;
+
+// Initialize enterprise cryptographic services
+let enterpriseOrchestrator;
+let privacyLayer;
+let zkProofSystem;
+let advancedCrypto;
+let verificationSystem;
+let gdprModule;
+let securityMonitoring;
 
 async function initializeContract() {
   try {
@@ -44,9 +62,42 @@ async function initializeContract() {
     console.log('Contract Address:', contractAddress);
     console.log('Admin Account:', adminAccount);
     console.log('Available accounts:', accounts.length);
+
+    // Initialize enterprise cryptographic services
+    await initializeEnterpriseServices();
     
   } catch (error) {
     console.error('Error initializing contract:', error);
+  }
+}
+
+async function initializeEnterpriseServices() {
+  try {
+    console.log('Initializing enterprise cryptographic services...');
+    
+    // Initialize core services
+    privacyLayer = new PrivacyLayer();
+    zkProofSystem = new ZKProofSystem();
+    advancedCrypto = new AdvancedCryptoServices();
+    verificationSystem = new EnhancedVerificationSystem(privacyLayer, zkProofSystem);
+    gdprModule = new GDPRComplianceModule();
+    securityMonitoring = new AdvancedSecurityMonitoring();
+    
+    // Initialize the main orchestrator
+    enterpriseOrchestrator = new EnterpriseCryptoOrchestrator();
+    await enterpriseOrchestrator.initializeEnterpriseServices();
+    
+    console.log('✅ Enterprise cryptographic services initialized successfully!');
+    console.log('✅ Privacy Layer active');
+    console.log('✅ ZK Proof System active');
+    console.log('✅ Advanced Crypto Services active');
+    console.log('✅ Enhanced Verification System active');
+    console.log('✅ GDPR Compliance Module active');
+    console.log('✅ Security Monitoring active');
+    console.log('✅ Enterprise Orchestrator active');
+    
+  } catch (error) {
+    console.error('❌ Error initializing enterprise services:', error);
   }
 }
 
@@ -231,6 +282,84 @@ app.get('/api/elections', async (req, res) => {
   } catch (error) {
     console.error('Error getting elections:', error);
     res.status(500).json({ success: false, error: 'Failed to get elections' });
+  }
+});
+
+// New endpoint for admins to get only their own elections
+app.get('/api/admin/my-elections', async (req, res) => {
+  try {
+    const { adminAddress } = req.query;
+    
+    if (!adminAddress || adminAddress === 'null' || adminAddress === 'undefined') {
+      return res.status(400).json({ error: 'Valid admin address is required' });
+    }
+
+    // Validate address format
+    if (!web3.utils.isAddress(adminAddress)) {
+      return res.status(400).json({ error: 'Invalid admin address format' });
+    }
+
+    if (!votingContract) {
+      return res.status(500).json({ error: 'Contract not initialized' });
+    }
+
+    // Verify that the requesting address is actually an admin
+    const isAdminResult = await votingContract.methods.isAdmin(adminAddress).call();
+    if (!isAdminResult) {
+      return res.status(403).json({ error: 'Address is not an admin' });
+    }
+
+    const electionCount = await votingContract.methods.electionCount().call();
+    const electionCountNumber = Number(electionCount); 
+    const currentTime = Math.floor(Date.now() / 1000);
+    
+    const adminElections = [];
+
+    for (let i = 0; i < electionCountNumber; i++) {
+      try {
+        const electionInfo = await votingContract.methods.getElectionInfo(i).call();
+        
+        // Only include elections created by this admin
+        if (electionInfo[0] && electionInfo[8].toLowerCase() === adminAddress.toLowerCase()) { 
+          const startTime = Number(electionInfo[3]); 
+          const endTime = Number(electionInfo[4]); 
+          const isActive = electionInfo[5];
+          
+          let status = 'not-started';
+          if (!isActive) {
+            status = 'inactive';
+          } else if (currentTime < startTime) {
+            status = 'upcoming';
+          } else if (currentTime >= startTime && currentTime <= endTime) {
+            status = 'live';
+          } else if (currentTime > endTime) {
+            status = 'ended';
+          }
+          
+          adminElections.push({
+            id: i,
+            title: electionInfo[0],
+            name: electionInfo[1],
+            description: electionInfo[2],
+            startTime: startTime,
+            endTime: endTime,
+            isActive: isActive,
+            candidateCount: Number(electionInfo[6]), 
+            totalVotes: Number(electionInfo[7]), 
+            creator: electionInfo[8],
+            status: status,
+            isLive: status === 'live'
+          });
+        }
+      } catch (error) {
+        console.error(`Error getting election ${i} for admin ${adminAddress}:`, error);
+      }
+    }
+    
+    res.json({ success: true, elections: adminElections });
+  } catch (error) {
+    console.error('Error getting admin elections:', error);
+    res.status(500).json({ success: false, error: 'Failed to get admin elections' });
   }
 });
 
@@ -868,11 +997,38 @@ app.get('/api/election/:id/candidates', async (req, res) => {
 app.post('/api/election/:id/registerVoter', async (req, res) => {
   try {
     const electionId = parseInt(req.params.id);
-    const { voterAddress } = req.body;
+    let { voterAddress } = req.body;
     
     if (!voterAddress) {
       return res.status(400).json({ error: 'Voter address is required' });
     }
+
+    // Clean and validate the address
+    voterAddress = voterAddress.trim();
+    
+    // Ensure address starts with 0x
+    if (!voterAddress.startsWith('0x')) {
+      voterAddress = '0x' + voterAddress;
+    }
+    
+    // Validate address format (should be 42 characters: 0x + 40 hex chars)
+    if (voterAddress.length !== 42) {
+      return res.status(400).json({ 
+        error: `Invalid address format. Expected 42 characters, got ${voterAddress.length}. Address: ${voterAddress}` 
+      });
+    }
+    
+    // Validate hex format
+    if (!/^0x[a-fA-F0-9]{40}$/.test(voterAddress)) {
+      return res.status(400).json({ 
+        error: 'Invalid address format. Must be a valid Ethereum address.' 
+      });
+    }
+    
+    // Convert to checksum format for Web3
+    voterAddress = web3.utils.toChecksumAddress(voterAddress);
+    
+    console.log('Registering voter:', { electionId, voterAddress, length: voterAddress.length });
 
     if (!votingContract) {
       return res.status(500).json({ error: 'Contract not initialized' });
@@ -983,6 +1139,155 @@ app.post('/api/election/:id/vote', async (req, res) => {
   }
 });
 
+// 🔒 ENTERPRISE CRYPTOGRAPHIC VOTING ENDPOINT
+app.post('/api/enterprise/vote', async (req, res) => {
+  try {
+    const { electionId, candidateId, voterAddress, metadata } = req.body;
+    
+    if (electionId === undefined || candidateId === undefined || !voterAddress) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Election ID, candidate ID and voter address are required' 
+      });
+    }
+
+    if (!enterpriseOrchestrator) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Enterprise cryptographic services not initialized' 
+      });
+    }
+
+    if (!votingContract) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Contract not initialized' 
+      });
+    }
+
+    console.log('🔐 Processing enterprise vote with advanced cryptography...');
+    
+    // Step 1: Process vote through enterprise orchestrator
+    const voteData = {
+      electionId: parseInt(electionId),
+      candidateId: parseInt(candidateId),
+      voterAddress: voterAddress
+    };
+
+    const voterData = {
+      address: voterAddress,
+      timestamp: Date.now(),
+      ip: req.ip || req.connection.remoteAddress
+    };
+
+    const enterpriseResults = await enterpriseOrchestrator.processEnterpriseVote(
+      voteData, 
+      voterData, 
+      electionId, 
+      metadata || {}
+    );
+
+    console.log('✅ Enterprise cryptographic processing completed');
+
+    // Step 2: Execute blockchain transaction
+    const gasEstimate = await votingContract.methods.vote(electionId, candidateId).estimateGas({ 
+      from: voterAddress 
+    });
+    
+    const blockchainReceipt = await votingContract.methods.vote(electionId, candidateId).send({
+      from: voterAddress,
+      gas: gasEstimate
+    });
+
+    console.log('✅ Blockchain transaction completed');
+
+    // Step 3: Generate cryptographic receipt
+    const voteHash = web3.utils.keccak256(JSON.stringify({
+      electionId,
+      candidateId,
+      voterAddress,
+      transactionHash: blockchainReceipt.transactionHash,
+      timestamp: Date.now()
+    }));
+
+    const cryptographicReceipt = await verificationSystem.generateCryptographicReceipt(
+      voteData,
+      voterData,
+      electionId
+    );
+
+    console.log('✅ Cryptographic receipt generated');
+
+    // Step 4: Register personal data for GDPR compliance
+    await gdprModule.registerPersonalData(
+      voterAddress,
+      'voting_transaction',
+      {
+        electionId,
+        voteHash,
+        timestamp: Date.now(),
+        receiptId: cryptographicReceipt.receiptId
+      },
+      'legitimate_interest'
+    );
+
+    console.log('✅ GDPR compliance data registered');
+
+    res.json({
+      success: true,
+      transactionHash: blockchainReceipt.transactionHash,
+      electionId: electionId,
+      candidateId: candidateId,
+      // Enterprise cryptographic features
+      enterpriseFeatures: {
+        anonymousIdentity: enterpriseResults.anonymousIdentity,
+        zkProof: enterpriseResults.zkProof,
+        privacyProtection: enterpriseResults.privacyProtection,
+        securityAnalysis: enterpriseResults.securityAnalysis,
+        cryptographicReceipt: cryptographicReceipt,
+        gdprCompliance: true
+      },
+      // Verification details
+      verification: {
+        receiptId: cryptographicReceipt.receiptId,
+        voteHash: voteHash,
+        verificationInstructions: cryptographicReceipt.instructions.en
+      },
+      // Security metrics
+      security: {
+        riskScore: enterpriseResults.securityAnalysis.riskScore,
+        threatLevel: enterpriseResults.securityAnalysis.threatLevel,
+        anomaliesDetected: enterpriseResults.securityAnalysis.anomalies.length
+      }
+    });
+
+  } catch (error) {
+    console.error('❌ Error in enterprise vote processing:', error);
+    
+    // Log security incident if this was a potential attack
+    if (securityMonitoring) {
+      try {
+        await securityMonitoring.generateSecurityAlert('HIGH', {
+          type: 'vote_processing_error',
+          error: error.message,
+          voterAddress: req.body.voterAddress,
+          electionId: req.body.electionId,
+          timestamp: Date.now(),
+          ip: req.ip
+        });
+      } catch (alertError) {
+        console.error('Failed to generate security alert:', alertError);
+      }
+    }
+    
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to process enterprise vote: ' + (error.message || error.toString()),
+      fallbackAvailable: true
+    });
+  }
+});
+
 app.get('/api/admins', async (req, res) => {
   try {
     if (!votingContract) {
@@ -1011,6 +1316,23 @@ app.post('/api/addAdmin', async (req, res) => {
       return res.status(400).json({ error: 'Admin address is required' });
     }
 
+    // Validate Ethereum address format
+    if (!web3.utils.isAddress(adminAddress)) {
+      return res.status(400).json({ 
+        error: 'Invalid Ethereum address format. Address must be 42 characters long (0x + 40 hex chars)' 
+      });
+    }
+
+    // Check if address is already an admin
+    try {
+      const isCurrentlyAdmin = await votingContract.methods.isAdmin(adminAddress).call();
+      if (isCurrentlyAdmin) {
+        return res.status(409).json({ error: 'Address is already an admin' });
+      }
+    } catch (error) {
+      console.error('Error checking admin status:', error);
+    }
+
     if (!votingContract) {
       return res.status(500).json({ error: 'Contract not initialized' });
     }
@@ -1029,7 +1351,22 @@ app.post('/api/addAdmin', async (req, res) => {
     });
   } catch (error) {
     console.error('Error adding admin:', error);
-    res.status(500).json({ error: 'Failed to add admin' });
+    
+    // Provide more specific error messages
+    let errorMessage = 'Failed to add admin';
+    if (error.message.includes('revert')) {
+      if (error.message.includes('already an admin')) {
+        errorMessage = 'Address is already an admin';
+      } else if (error.message.includes('Only admin')) {
+        errorMessage = 'Only existing admins can add new admins';
+      } else {
+        errorMessage = 'Contract rejected the transaction: ' + error.message;
+      }
+    } else if (error.message.includes('validator') || error.message.includes('validation')) {
+      errorMessage = 'Invalid address format. Please check the address and try again.';
+    }
+    
+    res.status(500).json({ error: errorMessage });
   }
 });
 
@@ -1174,6 +1511,133 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+// 🧾 CRYPTOGRAPHIC RECEIPT ENDPOINTS
+app.get('/api/receipts/:receiptId', async (req, res) => {
+  try {
+    const { receiptId } = req.params;
+    
+    if (!verificationSystem) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Verification system not initialized' 
+      });
+    }
+
+    console.log(`🔍 Retrieving receipt: ${receiptId}`);
+    
+    const receipt = await verificationSystem.getStoredReceipt(receiptId);
+    
+    if (!receipt) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Receipt not found' 
+      });
+    }
+
+    res.json({
+      success: true,
+      receipt: receipt
+    });
+
+  } catch (error) {
+    console.error('❌ Error retrieving receipt:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to retrieve receipt: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/receipts/:receiptId/verify', async (req, res) => {
+  try {
+    const { receiptId } = req.params;
+    
+    if (!verificationSystem) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Verification system not initialized' 
+      });
+    }
+
+    console.log(`🔒 Verifying receipt: ${receiptId}`);
+    
+    const receipt = await verificationSystem.getStoredReceipt(receiptId);
+    
+    if (!receipt) {
+      return res.status(404).json({ 
+        success: false, 
+        error: 'Receipt not found' 
+      });
+    }
+
+    const verification = await verificationSystem.verifyReceipt(receipt);
+    
+    res.json({
+      success: true,
+      verification: verification,
+      receipt: receipt
+    });
+
+  } catch (error) {
+    console.error('❌ Error verifying receipt:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to verify receipt: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/receipts/:receiptId/update-merkle', async (req, res) => {
+  try {
+    const { receiptId } = req.params;
+    const { voteHash, merkleProof, voteIndex } = req.body;
+    
+    if (!verificationSystem) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Verification system not initialized' 
+      });
+    }
+
+    if (!voteHash || !merkleProof || voteIndex === undefined) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Vote hash, merkle proof, and vote index are required' 
+      });
+    }
+
+    console.log(`🌳 Updating receipt with Merkle proof: ${receiptId}`);
+    
+    // Create a mock merkle tree for demonstration
+    const MerkleTree = require('merkletreejs');
+    const crypto = require('crypto');
+    
+    // In a real implementation, this would be the actual election merkle tree
+    const leaves = [voteHash, ...Array(10).fill().map(() => crypto.randomBytes(32))];
+    const tree = new MerkleTree(leaves, crypto.createHash('sha256'));
+    
+    const updatedReceipt = await verificationSystem.updateReceiptWithMerkleProof(
+      receiptId,
+      voteHash,
+      tree,
+      voteIndex
+    );
+    
+    res.json({
+      success: true,
+      receipt: updatedReceipt,
+      merkleRoot: tree.getRoot().toString('hex')
+    });
+
+  } catch (error) {
+    console.error('❌ Error updating receipt with Merkle proof:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to update receipt: ' + error.message 
+    });
+  }
+});
+
 async function startServer() {
   await initializeContract();
   
@@ -1182,5 +1646,349 @@ async function startServer() {
     console.log(`Health check: http://localhost:${PORT}/api/health`);
   });
 }
+
+// 🛡️ GDPR COMPLIANCE ENDPOINTS
+app.get('/api/gdpr/data/:address', async (req, res) => {
+  try {
+    const { address } = req.params;
+    
+    if (!gdprModule) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'GDPR module not initialized' 
+      });
+    }
+
+    console.log(`📊 Processing subject access request for: ${address}`);
+    
+    const accessReport = await gdprModule.processSubjectAccessRequest(address);
+    
+    res.json({
+      success: true,
+      accessReport: accessReport
+    });
+
+  } catch (error) {
+    console.error('❌ Error processing subject access request:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to process subject access request: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/gdpr/erasure', async (req, res) => {
+  try {
+    const { address, requestId, reason } = req.body;
+    
+    if (!address || !requestId) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Address and request ID are required' 
+      });
+    }
+    
+    if (!gdprModule) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'GDPR module not initialized' 
+      });
+    }
+
+    console.log(`🗑️ Processing erasure request for: ${address}`);
+    
+    const erasureResults = await gdprModule.processErasureRequest(address, requestId, reason);
+    
+    res.json({
+      success: true,
+      erasureResults: erasureResults
+    });
+
+  } catch (error) {
+    console.error('❌ Error processing erasure request:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to process erasure request: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/gdpr/portability', async (req, res) => {
+  try {
+    const { address, format } = req.body;
+    
+    if (!address) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Address is required' 
+      });
+    }
+    
+    if (!gdprModule) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'GDPR module not initialized' 
+      });
+    }
+
+    const exportFormat = format || 'json';
+    console.log(`📤 Processing portability request for: ${address} in ${exportFormat} format`);
+    
+    const portabilityResults = await gdprModule.processPortabilityRequest(address, exportFormat);
+    
+    const filename = `data-export-${address.slice(0, 8)}-${Date.now()}.${exportFormat}`;
+    
+    if (exportFormat === 'json') {
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.json(portabilityResults.exportData);
+    } else if (exportFormat === 'csv') {
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.send(portabilityResults.exportData);
+    } else if (exportFormat === 'xml') {
+      res.setHeader('Content-Type', 'application/xml');
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.send(portabilityResults.exportData);
+    } else {
+      res.json({
+        success: true,
+        portabilityResults: portabilityResults
+      });
+    }
+
+  } catch (error) {
+    console.error('❌ Error processing portability request:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to process portability request: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/gdpr/consent', async (req, res) => {
+  try {
+    const { address, consentType, granted } = req.body;
+    
+    if (!address || !consentType || granted === undefined) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Address, consent type, and granted status are required' 
+      });
+    }
+    
+    if (!gdprModule) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'GDPR module not initialized' 
+      });
+    }
+
+    console.log(`✅ Managing consent for: ${address}, type: ${consentType}, granted: ${granted}`);
+    
+    const consentResult = await gdprModule.manageConsent(address, consentType, granted);
+    
+    res.json({
+      success: true,
+      consentResult: consentResult
+    });
+
+  } catch (error) {
+    console.error('❌ Error managing consent:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to manage consent: ' + error.message 
+    });
+  }
+});
+
+app.get('/api/gdpr/analytics/:type', async (req, res) => {
+  try {
+    const { type } = req.params;
+    
+    if (!gdprModule) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'GDPR module not initialized' 
+      });
+    }
+
+    console.log(`📈 Generating privacy-preserving analytics for: ${type}`);
+    
+    const analytics = await gdprModule.generatePrivacyPreservingAnalytics(type);
+    
+    res.json({
+      success: true,
+      analytics: analytics
+    });
+
+  } catch (error) {
+    console.error('❌ Error generating privacy analytics:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to generate privacy analytics: ' + error.message 
+    });
+  }
+});
+
+// 🔐 SECURITY MONITORING ENDPOINTS
+app.get('/api/security/dashboard', async (req, res) => {
+  try {
+    if (!securityMonitoring) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Security monitoring not initialized' 
+      });
+    }
+
+    console.log('🔍 Getting security monitoring dashboard...');
+    
+    const dashboard = securityMonitoring.getMonitoringDashboard();
+    
+    res.json({
+      success: true,
+      dashboard: dashboard
+    });
+
+  } catch (error) {
+    console.error('❌ Error getting security dashboard:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get security dashboard: ' + error.message 
+    });
+  }
+});
+
+app.get('/api/security/alerts', async (req, res) => {
+  try {
+    const { level, limit } = req.query;
+    
+    if (!securityMonitoring) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Security monitoring not initialized' 
+      });
+    }
+
+    console.log(`🚨 Getting security alerts - Level: ${level || 'all'}, Limit: ${limit || 'all'}`);
+    
+    const alerts = securityMonitoring.getSecurityAlerts(level, limit ? parseInt(limit) : undefined);
+    
+    res.json({
+      success: true,
+      alerts: alerts
+    });
+
+  } catch (error) {
+    console.error('❌ Error getting security alerts:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get security alerts: ' + error.message 
+    });
+  }
+});
+
+app.post('/api/security/monitor-transaction', async (req, res) => {
+  try {
+    const { transaction, metadata } = req.body;
+    
+    if (!transaction) {
+      return res.status(400).json({ 
+        success: false, 
+        error: 'Transaction data is required' 
+      });
+    }
+    
+    if (!securityMonitoring) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Security monitoring not initialized' 
+      });
+    }
+
+    console.log('🔒 Monitoring transaction for security threats...');
+    
+    const securityAnalysis = await securityMonitoring.monitorVotingTransaction(transaction, metadata || {});
+    
+    // Generate alert if high risk
+    if (securityAnalysis.riskScore >= 75) {
+      await securityMonitoring.generateSecurityAlert('HIGH', {
+        type: 'high_risk_transaction',
+        riskScore: securityAnalysis.riskScore,
+        threatLevel: securityAnalysis.threatLevel,
+        transaction: transaction,
+        timestamp: Date.now()
+      });
+    }
+    
+    res.json({
+      success: true,
+      securityAnalysis: securityAnalysis
+    });
+
+  } catch (error) {
+    console.error('❌ Error monitoring transaction:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to monitor transaction: ' + error.message 
+    });
+  }
+});
+
+app.get('/api/security/threats', async (req, res) => {
+  try {
+    if (!securityMonitoring) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Security monitoring not initialized' 
+      });
+    }
+
+    console.log('⚠️ Getting threat intelligence data...');
+    
+    const threatData = securityMonitoring.getThreatIntelligence();
+    
+    res.json({
+      success: true,
+      threatData: threatData
+    });
+
+  } catch (error) {
+    console.error('❌ Error getting threat data:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to get threat data: ' + error.message 
+    });
+  }
+});
+
+app.get('/api/enterprise/security-report/:electionId', async (req, res) => {
+  try {
+    const { electionId } = req.params;
+    
+    if (!enterpriseOrchestrator) {
+      return res.status(500).json({ 
+        success: false, 
+        error: 'Enterprise orchestrator not initialized' 
+      });
+    }
+
+    console.log(`📊 Generating enterprise security report for election: ${electionId}`);
+    
+    const securityReport = await enterpriseOrchestrator.generateEnterpriseSecurityReport(electionId);
+    
+    res.json({
+      success: true,
+      securityReport: securityReport
+    });
+
+  } catch (error) {
+    console.error('❌ Error generating security report:', error);
+    res.status(500).json({ 
+      success: false, 
+      error: 'Failed to generate security report: ' + error.message 
+    });
+  }
+});
 
 startServer();
